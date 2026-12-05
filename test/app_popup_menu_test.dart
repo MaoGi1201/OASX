@@ -252,19 +252,58 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    // 已选项用实心勾选框，未选项用空心框：面板是常驻的，不会点一下就关。
-    expect(find.text('Alpha'), findsOneWidget);
-    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+    // 已选区：可拖拽、可单个移除；可选区：空心勾选框。
+    expect(find.text('已选 · 拖动排序'), findsOneWidget);
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsOneWidget);
     expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNWidgets(2));
 
     await tester.tap(find.text('Alpha'));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_box_rounded), findsNWidgets(2));
+    // 面板不关：点完还能继续勾。
+    expect(find.text('Gamma'), findsOneWidget);
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsNWidgets(2));
+    expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsOneWidget);
 
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     // 顺序 = 原有顺序 + 新勾选追加，后端 List[Enum] 依赖这个顺序。
     expect(picked, ['b', 'a']);
+  });
+
+  testWidgets('multi menu reorders selected items by dragging the handle', (
+    tester,
+  ) async {
+    List<String>? picked;
+    await tester.pumpWidget(
+      _host(
+        onOpen: (context) async {
+          picked = await showAppMultiMenu<String>(
+            context,
+            options: const [
+              AppMenuOption(value: 'a', label: 'Alpha'),
+              AppMenuOption(value: 'b', label: 'Beta'),
+              AppMenuOption(value: 'c', label: 'Gamma'),
+            ],
+            selected: const ['a', 'b', 'c'],
+            doneLabel: '完成',
+            clearLabel: '清空',
+          );
+        },
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // 把第一行往下拖过第二行（行高 30 + 间距 1）。
+    await tester.drag(
+      find.byIcon(Icons.drag_indicator_rounded).first,
+      const Offset(0, 32),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(picked, ['b', 'a', 'c']);
   });
 
   testWidgets('multi menu clear button empties the result', (tester) async {

@@ -248,6 +248,7 @@ Future<List<T>?> showAppMultiMenu<T>(
   bool matchAnchorWidth = false,
   String doneLabel = '完成',
   String clearLabel = '清空',
+  String reorderHint = '已选 · 拖动排序',
 }) async {
   if (options.isEmpty) {
     return null;
@@ -266,7 +267,11 @@ Future<List<T>?> showAppMultiMenu<T>(
         : _kMultiMenuMinWidth,
     availableWidth,
   );
-  final panelHeight = maxVisibleItems * (_kItemHeight + _kItemGap) +
+  // 面板分「已选（可拖拽）」和「可选」两块：行数可能比 maxVisibleItems 多一行，
+  // 再算上分区标题与分隔线，宁可估高一点也别让面板顶出屏幕。
+  final panelHeight = (maxVisibleItems + 1) * (_kItemHeight + _kItemGap) +
+      _kSectionHeaderHeight +
+      _kSectionDividerSpace +
       _kFooterHeight +
       kAppMenuInset * 2;
   // 与单选菜单同一条规则：钉在锚点下方；下方放不下就整体上移，仍从顶部兜底。
@@ -302,6 +307,7 @@ Future<List<T>?> showAppMultiMenu<T>(
               maxVisibleItems: maxVisibleItems,
               doneLabel: doneLabel,
               clearLabel: clearLabel,
+              reorderHint: reorderHint,
             ),
           ),
         ],
@@ -319,6 +325,7 @@ class _AppMultiMenuPanel<T> extends StatefulWidget {
     required this.maxVisibleItems,
     required this.doneLabel,
     required this.clearLabel,
+    required this.reorderHint,
   });
 
   final List<AppMenuOption<T>> options;
@@ -326,20 +333,62 @@ class _AppMultiMenuPanel<T> extends StatefulWidget {
   final int maxVisibleItems;
   final String doneLabel;
   final String clearLabel;
+  final String reorderHint;
 
   @override
   State<_AppMultiMenuPanel<T>> createState() => _AppMultiMenuPanelState<T>();
 }
 
+/// 已选区 / 可选区各自最多显示的行数，超出后该区自己滚动。
+const int _kMultiSectionRows = 5;
+
+/// 分区小标题高度（只有已选区非空时才出现）。
+const double _kSectionHeaderHeight = 20.0;
+
+/// 两个分区之间「留白 + 1px 分隔线 + 留白」占用的高度。
+const double _kSectionDividerSpace = 13.0;
+
 class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
   late List<T> _values = List<T>.of(widget.initialValues);
+
+  List<AppMenuOption<T>> get _available => [
+        for (final option in widget.options)
+          if (!_values.contains(option.value)) option,
+      ];
+
+  /// 已选项的展示信息。后端把某个枚举值删掉后旧配置里可能残留它：
+  /// 这种值仍然列出来，让人看得见、删得掉，而不是只能靠「清空」。
+  AppMenuOption<T> _optionOf(T value) {
+    for (final option in widget.options) {
+      if (option.value == value) {
+        return option;
+      }
+    }
+    return AppMenuOption<T>(value: value, label: '$value');
+  }
 
   void _toggle(T value, bool checked) {
     setState(() => _values = toggleMultiValue<T>(_values, value, checked));
   }
 
+  void _reorder(int oldIndex, int newIndex) {
+    setState(() {
+      // ReorderableListView 回调给的是「插入位置」：往下拖时要先减一才是目标下标。
+      final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+      final moved = _values.removeAt(oldIndex);
+      _values.insert(target, moved);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final available = _available;
+    const rowHeight = _kItemHeight + _kItemGap;
+    final sectionCap =
+        math.min(widget.maxVisibleItems, _kMultiSectionRows).toDouble();
+    final selectedRows = math.min(_values.length, sectionCap);
+    final availableRows = math.min(available.length, sectionCap);
+
     return Material(
       color: AppColors.panel,
       elevation: 0,
@@ -353,20 +402,48 @@ class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight:
-                    widget.maxVisibleItems * (_kItemHeight + _kItemGap),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final option in widget.options) _buildRow(option),
-                  ],
+            if (_values.isNotEmpty) ...[
+              SizedBox(
+                height: _kSectionHeaderHeight,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    widget.reorderHint,
+                    style: TextStyle(fontSize: 10.5, color: AppColors.text3),
+                  ),
                 ),
               ),
-            ),
+              SizedBox(
+                height: selectedRows * rowHeight,
+                child: ReorderableListView.builder(
+                  // 自己画手柄：默认手柄在桌面端是右侧一整条，和这里的 30px 行不搭。
+                  buildDefaultDragHandles: false,
+                  padding: EdgeInsets.zero,
+                  itemCount: _values.length,
+                  onReorder: _reorder,
+                  itemBuilder: (context, index) => _buildSelectedRow(index),
+                ),
+              ),
+              if (available.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(height: 1, color: AppColors.border),
+                const SizedBox(height: 6),
+              ],
+            ],
+            if (available.isNotEmpty)
+              ConstrainedBox(
+                constraints:
+                    BoxConstraints(maxHeight: availableRows * rowHeight),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final option in available)
+                        _buildAvailableRow(option),
+                    ],
+                  ),
+                ),
+              ),
             SizedBox(
               height: _kFooterHeight,
               child: Row(
@@ -411,18 +488,79 @@ class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
     );
   }
 
-  Widget _buildRow(AppMenuOption<T> option) {
-    final checked = _values.contains(option.value);
-    final foreground =
-        option.color ?? (checked ? AppColors.teal : AppColors.text);
+  /// 已选行：左边是拖拽手柄，右边是移除。
+  ///
+  /// 拖动要用 [ReorderableDragStartListener] 而不是整行长按 —— 面板里还有
+  /// 「完成 / 清空」和可选区，长按整行容易和滚动、点击打架。
+  Widget _buildSelectedRow(int index) {
+    final option = _optionOf(_values[index]);
+    return Padding(
+      key: ValueKey<Object>(option.value as Object),
+      padding: const EdgeInsets.only(bottom: _kItemGap),
+      child: Material(
+        color: AppColors.tealDim,
+        borderRadius: BorderRadius.circular(_kItemRadius),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: _kItemHeight,
+          child: Row(
+            children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: SizedBox(
+                    width: 26,
+                    height: _kItemHeight,
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 15,
+                      color: AppColors.text3,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  option.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: option.color ?? AppColors.teal,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () => _toggle(option.value, false),
+                child: SizedBox(
+                  width: 26,
+                  height: _kItemHeight,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: AppColors.text3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 可选行：点一下追加到「已选」末尾。
+  Widget _buildAvailableRow(AppMenuOption<T> option) {
     return Padding(
       padding: const EdgeInsets.only(bottom: _kItemGap),
       child: Material(
-        color: checked ? AppColors.tealDim : Colors.transparent,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(_kItemRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _toggle(option.value, !checked),
+          onTap: () => _toggle(option.value, true),
           hoverColor: AppColors.surface2,
           splashColor: AppColors.teal.withValues(alpha: 0.10),
           child: SizedBox(
@@ -432,15 +570,13 @@ class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
               child: Row(
                 children: [
                   Icon(
-                    checked
-                        ? Icons.check_box_rounded
-                        : Icons.check_box_outline_blank_rounded,
+                    Icons.check_box_outline_blank_rounded,
                     size: 15,
-                    color: checked ? AppColors.teal : AppColors.text3,
+                    color: AppColors.text3,
                   ),
                   const SizedBox(width: 7),
                   if (option.icon != null) ...[
-                    Icon(option.icon, size: 14, color: foreground),
+                    Icon(option.icon, size: 14, color: AppColors.text),
                     const SizedBox(width: 7),
                   ],
                   Expanded(
@@ -450,9 +586,7 @@ class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: foreground,
-                        fontWeight:
-                            checked ? FontWeight.w600 : FontWeight.w400,
+                        color: option.color ?? AppColors.text,
                       ),
                     ),
                   ),

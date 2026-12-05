@@ -333,6 +333,7 @@ final Map<String, String> _cn_ui = {
   I18n.argsMultiSelectEmpty: '未选择',
   I18n.argsMultiSelectDone: '完成',
   I18n.argsMultiSelectClear: '清空',
+  I18n.argsMultiSelectReorderHint: '已选 · 拖动排序',
   I18n.argsMinValue: '最小值',
   I18n.argsMaxValue: '最大值',
   I18n.argsUnsavedPrompt: '当前有未保存的修改，是否放弃？',

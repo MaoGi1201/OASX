@@ -259,6 +259,7 @@ class _ArgumentViewState extends State<ArgumentView> {
       maxVisibleItems: 9,
       doneLabel: I18n.argsMultiSelectDone.tr,
       clearLabel: I18n.argsMultiSelectClear.tr,
+      reorderHint: I18n.argsMultiSelectReorderHint.tr,
     );
     if (picked != null) {
       onMultiEnumChanged(picked);

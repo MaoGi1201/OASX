@@ -267,6 +267,7 @@ final Map<String, String> _us_ui = {
   I18n.argsMultiSelectEmpty: 'Nothing selected',
   I18n.argsMultiSelectDone: 'Done',
   I18n.argsMultiSelectClear: 'Clear',
+  I18n.argsMultiSelectReorderHint: 'Selected · drag to reorder',
   I18n.argsMinValue: 'Min value',
   I18n.argsMaxValue: 'Max value',
   I18n.argsUnsavedPrompt: 'There are unsaved changes. Discard them?',

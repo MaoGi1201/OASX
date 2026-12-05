@@ -314,6 +314,8 @@ class I18n {
       argsMultiSelectEmpty = 'args_multi_select_empty';
   static const String argsMultiSelectDone = 'args_multi_select_done',
       argsMultiSelectClear = 'args_multi_select_clear';
+  static const String argsMultiSelectReorderHint =
+      'args_multi_select_reorder_hint';
   static const String home = 'Home', about = 'About', updater = 'Updater';
   static const String tool = 'Tool', taskList = 'TaskList', script = 'Script';
   static const String restart = 'Restart',
