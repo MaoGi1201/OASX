@@ -26,6 +26,12 @@ extension _ArgumentViewActions on _ArgumentViewState {
     _applyValue(value ?? '', 'enum', useSetState: true);
   }
 
+  /// 多选枚举：面板回传的是按存储顺序排好的列表，不能转成字符串再存回去，
+  /// 否则后端拿到的就是 "[a, b]" 这种字面量（顺序语义也随之丢失）。
+  void onMultiEnumChanged(List<String> value) {
+    _applyValue(List<String>.of(value), 'multi_enum', useSetState: true);
+  }
+
   void onDateTimeChanged(String? value) {
     _applyValue(value ?? '', 'date_time', useSetState: true);
   }
@@ -81,9 +87,13 @@ extension _ArgumentViewActions on _ArgumentViewState {
   }
 
   void showSnakbar(dynamic value) {
+    // 列表直接插值会变成 "[a, b]"，多选按顿号连成可读文案（逐项已翻译）。
+    final text = value is List
+        ? formatMultiSelect(parseMultiSelectValue(value))
+        : '$value'.tr;
     showToast(
       I18n.settingSaved.tr,
-      '$value'.tr,
+      text,
       duration: const Duration(seconds: 1),
     );
   }

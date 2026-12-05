@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:oasx/config/app_colors.dart';
+import 'package:oasx/modules/common/models/multi_select.dart';
 
 /// 全应用统一下拉的视觉参数。
 ///
@@ -65,6 +66,26 @@ class AppMenuOption<T> {
   final Color? color;
 }
 
+/// 锚点组件在 overlay 坐标系里的矩形，以及 overlay 自身尺寸。
+///
+/// 单选菜单用 [RelativeRect] 交给 `showMenu`，多选面板是自己摆 `Positioned`，
+/// 两边都要这段换算，放在一处避免各算一套后偏移不一致。
+({Rect rect, Size overlaySize})? _resolveAnchor(BuildContext context) {
+  final anchorBox = context.findRenderObject() as RenderBox?;
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+  if (anchorBox == null || overlay == null || !anchorBox.hasSize) {
+    return null;
+  }
+  final anchorRect = Rect.fromPoints(
+    anchorBox.localToGlobal(Offset.zero, ancestor: overlay),
+    anchorBox.localToGlobal(
+      anchorBox.size.bottomRight(Offset.zero),
+      ancestor: overlay,
+    ),
+  );
+  return (rect: anchorRect, overlaySize: overlay.size);
+}
+
 /// 弹出统一样式的下拉菜单，锚定在 [context] 对应的组件下方。
 ///
 /// 返回用户选中的值；点空白处或按 Esc 关闭时返回 null。
@@ -79,19 +100,12 @@ Future<T?> showAppMenu<T>(
   if (options.isEmpty) {
     return null;
   }
-  final anchorBox = context.findRenderObject() as RenderBox?;
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
-  if (anchorBox == null || overlay == null || !anchorBox.hasSize) {
+  final resolved = _resolveAnchor(context);
+  if (resolved == null) {
     return null;
   }
-  final anchorRect = Rect.fromPoints(
-    anchorBox.localToGlobal(Offset.zero, ancestor: overlay),
-    anchorBox.localToGlobal(
-      anchorBox.size.bottomRight(Offset.zero),
-      ancestor: overlay,
-    ),
-  );
-  final overlaySize = overlay.size;
+  final anchorRect = resolved.rect;
+  final overlaySize = resolved.overlaySize;
   final left = anchorRect.left;
   final right = overlaySize.width - anchorRect.right;
   // 垂直方向钉在锚点下方：showMenu 默认把菜单顶边对齐锚点顶边，
@@ -203,6 +217,245 @@ class _AppMenuItemState<T> extends State<_AppMenuItem<T>> {
                     const SizedBox(width: 6),
                     Icon(Icons.check_rounded, size: 14, color: AppColors.teal),
                   ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 多选面板底部操作行的高度。
+const double _kFooterHeight = 34.0;
+
+/// 多选面板的最小宽度。
+const double _kMultiMenuMinWidth = 200.0;
+
+/// 弹出统一样式的多选面板，锚定在 [context] 对应的组件下方。
+///
+/// 和 [showAppMenu] 的差别是「不点一下就关」：勾选/取消即时生效、面板常驻，
+/// 按 [doneLabel] 才回传，点空白处视为取消并返回 null。
+/// 返回值的顺序 = 调用方传入的 [selected] 顺序 + 新勾选追加，不重新排序
+/// （后端 `List[Enum]` 的顺序就是执行顺序）。
+Future<List<T>?> showAppMultiMenu<T>(
+  BuildContext context, {
+  required List<AppMenuOption<T>> options,
+  List<T> selected = const [],
+  AppMenuAnchor anchor = AppMenuAnchor.auto,
+  int maxVisibleItems = kAppMenuMaxVisibleItems,
+  bool matchAnchorWidth = false,
+  String doneLabel = '完成',
+  String clearLabel = '清空',
+}) async {
+  if (options.isEmpty) {
+    return null;
+  }
+  final resolved = _resolveAnchor(context);
+  if (resolved == null) {
+    return null;
+  }
+  final rect = resolved.rect;
+  final overlaySize = resolved.overlaySize;
+
+  final availableWidth = math.max(120.0, overlaySize.width - 16);
+  final width = math.min(
+    matchAnchorWidth
+        ? math.max(rect.width, _kMultiMenuMinWidth)
+        : _kMultiMenuMinWidth,
+    availableWidth,
+  );
+  final panelHeight = maxVisibleItems * (_kItemHeight + _kItemGap) +
+      _kFooterHeight +
+      kAppMenuInset * 2;
+  // 与单选菜单同一条规则：钉在锚点下方；下方放不下就整体上移，仍从顶部兜底。
+  final top = math.min(
+    rect.bottom + _kAnchorGap,
+    math.max(8.0, overlaySize.height - panelHeight - 8),
+  );
+  final leftEdge = switch (anchor) {
+    AppMenuAnchor.end => rect.right - width,
+    _ => rect.left,
+  };
+  final left = math.min(
+    math.max(leftEdge, 8.0),
+    math.max(8.0, overlaySize.width - width - 8),
+  );
+
+  return showGeneralDialog<List<T>>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'app-multi-menu',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 90),
+    pageBuilder: (dialogContext, _, __) => SizedBox.expand(
+      child: Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: width,
+            child: _AppMultiMenuPanel<T>(
+              options: options,
+              initialValues: selected,
+              maxVisibleItems: maxVisibleItems,
+              doneLabel: doneLabel,
+              clearLabel: clearLabel,
+            ),
+          ),
+        ],
+      ),
+    ),
+    transitionBuilder: (dialogContext, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+  );
+}
+
+class _AppMultiMenuPanel<T> extends StatefulWidget {
+  const _AppMultiMenuPanel({
+    required this.options,
+    required this.initialValues,
+    required this.maxVisibleItems,
+    required this.doneLabel,
+    required this.clearLabel,
+  });
+
+  final List<AppMenuOption<T>> options;
+  final List<T> initialValues;
+  final int maxVisibleItems;
+  final String doneLabel;
+  final String clearLabel;
+
+  @override
+  State<_AppMultiMenuPanel<T>> createState() => _AppMultiMenuPanelState<T>();
+}
+
+class _AppMultiMenuPanelState<T> extends State<_AppMultiMenuPanel<T>> {
+  late List<T> _values = List<T>.of(widget.initialValues);
+
+  void _toggle(T value, bool checked) {
+    setState(() => _values = toggleMultiValue<T>(_values, value, checked));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.panel,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_kMenuRadius),
+        side: BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(kAppMenuInset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    widget.maxVisibleItems * (_kItemHeight + _kItemGap),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final option in widget.options) _buildRow(option),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              height: _kFooterHeight,
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: _values.isEmpty
+                        ? null
+                        : () => setState(() => _values = <T>[]),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      widget.clearLabel,
+                      style: TextStyle(fontSize: 12, color: AppColors.text3),
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pop<List<T>>(context, _values),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      widget.doneLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.teal,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(AppMenuOption<T> option) {
+    final checked = _values.contains(option.value);
+    final foreground =
+        option.color ?? (checked ? AppColors.teal : AppColors.text);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: _kItemGap),
+      child: Material(
+        color: checked ? AppColors.tealDim : Colors.transparent,
+        borderRadius: BorderRadius.circular(_kItemRadius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _toggle(option.value, !checked),
+          hoverColor: AppColors.surface2,
+          splashColor: AppColors.teal.withValues(alpha: 0.10),
+          child: SizedBox(
+            height: _kItemHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    checked
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    size: 15,
+                    color: checked ? AppColors.teal : AppColors.text3,
+                  ),
+                  const SizedBox(width: 7),
+                  if (option.icon != null) ...[
+                    Icon(option.icon, size: 14, color: foreground),
+                    const SizedBox(width: 7),
+                  ],
+                  Expanded(
+                    child: Text(
+                      option.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: foreground,
+                        fontWeight:
+                            checked ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

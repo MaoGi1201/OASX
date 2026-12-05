@@ -134,6 +134,10 @@ class _ArgumentViewState extends State<ArgumentView> {
           enabled: !isLocked,
         ),
       'enum' => _buildEnumField(errorText: errorText, enabled: !isLocked),
+      'multi_enum' => _buildMultiEnumField(
+          errorText: errorText,
+          enabled: !isLocked,
+        ),
       'date_time' => _buildPicker(
           DateTimePicker(value: model.value, onChange: onDateTimeChanged),
           errorText,
@@ -189,6 +193,76 @@ class _ArgumentViewState extends State<ArgumentView> {
         ),
       ),
     );
+  }
+
+  /// 多选枚举（后端 `List[Enum]`，如活动启用项 `task_sequence`）。
+  ///
+  /// 闭合态与单选枚举同款外壳，只是把已选项连成一行；展开走 [showAppMultiMenu]，
+  /// 勾完按「完成」才提交，中途点空白处等于放弃这次改动。
+  Widget _buildMultiEnumField({
+    required String? errorText,
+    required bool enabled,
+  }) {
+    final selected = model.multiValue;
+    final empty = selected.isEmpty;
+    return Builder(
+      builder: (fieldContext) => InputDecorator(
+        decoration: InputDecoration(errorText: errorText),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: enabled ? () => _openMultiMenu(fieldContext, selected) : null,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  empty
+                      ? I18n.argsMultiSelectEmpty.tr
+                      : formatMultiSelect(selected),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: empty ? AppColors.text3 : AppColors.text,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: AppColors.text3,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMultiMenu(
+    BuildContext fieldContext,
+    List<String> selected,
+  ) async {
+    final values = _enumOptions();
+    if (values.isEmpty) {
+      return;
+    }
+    final picked = await showAppMultiMenu<String>(
+      fieldContext,
+      options: [
+        for (final value in values)
+          AppMenuOption(value: value, label: value.tr),
+      ],
+      selected: selected,
+      // 与单选枚举一致：菜单挂在字段下方、与输入框同宽。
+      anchor: AppMenuAnchor.start,
+      matchAnchorWidth: true,
+      maxVisibleItems: 9,
+      doneLabel: I18n.argsMultiSelectDone.tr,
+      clearLabel: I18n.argsMultiSelectClear.tr,
+    );
+    if (picked != null) {
+      onMultiEnumChanged(picked);
+    }
   }
 
   /// 该分支固定使用模拟器，emulator_control 不提供 desktop 选项。

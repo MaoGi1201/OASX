@@ -310,6 +310,10 @@ class I18n {
       argsMinValue = 'args_min_value';
   static const String argsMaxValue = 'args_max_value',
       argsUnsavedPrompt = 'args_unsaved_prompt';
+  static const String argsInvalidMultiEnum = 'args_invalid_multi_enum',
+      argsMultiSelectEmpty = 'args_multi_select_empty';
+  static const String argsMultiSelectDone = 'args_multi_select_done',
+      argsMultiSelectClear = 'args_multi_select_clear';
   static const String home = 'Home', about = 'About', updater = 'Updater';
   static const String tool = 'Tool', taskList = 'TaskList', script = 'Script';
   static const String restart = 'Restart',

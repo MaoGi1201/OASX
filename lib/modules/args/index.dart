@@ -24,6 +24,7 @@ import 'package:styled_widget/styled_widget.dart';
 import '../../translation/i18n_content.dart';
 import 'package:oasx/utils/app_toast.dart';
 
+part 'models/multi_select_value.dart';
 part 'widgets/group_view.dart';
 part 'widgets/date_time_picker.dart';
 part 'widgets/time_delta_picker.dart';

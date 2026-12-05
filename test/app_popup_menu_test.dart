@@ -227,4 +227,95 @@ void main() {
     expect(rowRect.width, closeTo(fieldRect.width - 28, 2));
     expect(rowRect.left - fieldRect.left, closeTo(14, 1));
   });
+
+  testWidgets('multi menu keeps the panel open and returns ordered values', (
+    tester,
+  ) async {
+    List<String>? picked;
+    await tester.pumpWidget(
+      _host(
+        onOpen: (context) async {
+          picked = await showAppMultiMenu<String>(
+            context,
+            options: const [
+              AppMenuOption(value: 'a', label: 'Alpha'),
+              AppMenuOption(value: 'b', label: 'Beta'),
+              AppMenuOption(value: 'c', label: 'Gamma'),
+            ],
+            selected: const ['b'],
+            doneLabel: '完成',
+            clearLabel: '清空',
+          );
+        },
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // 已选项用实心勾选框，未选项用空心框：面板是常驻的，不会点一下就关。
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNWidgets(2));
+
+    await tester.tap(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_box_rounded), findsNWidgets(2));
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    // 顺序 = 原有顺序 + 新勾选追加，后端 List[Enum] 依赖这个顺序。
+    expect(picked, ['b', 'a']);
+  });
+
+  testWidgets('multi menu clear button empties the result', (tester) async {
+    List<String>? picked;
+    await tester.pumpWidget(
+      _host(
+        onOpen: (context) async {
+          picked = await showAppMultiMenu<String>(
+            context,
+            options: const [
+              AppMenuOption(value: 'a', label: 'Alpha'),
+              AppMenuOption(value: 'b', label: 'Beta'),
+            ],
+            selected: const ['a', 'b'],
+            doneLabel: '完成',
+            clearLabel: '清空',
+          );
+        },
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清空'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(picked, isEmpty);
+  });
+
+  testWidgets('dismissing the multi menu returns null', (tester) async {
+    var finished = false;
+    List<String>? picked = const ['sentinel'];
+    await tester.pumpWidget(
+      _host(
+        onOpen: (context) async {
+          picked = await showAppMultiMenu<String>(
+            context,
+            options: const [AppMenuOption(value: 'a', label: 'Alpha')],
+            selected: const ['a'],
+            doneLabel: '完成',
+          );
+          finished = true;
+        },
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    // 点面板外的空白处：视为取消，不落任何改动。
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(finished, isTrue);
+    expect(picked, isNull);
+  });
 }

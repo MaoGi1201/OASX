@@ -22,6 +22,10 @@ extension ApiClientScriptX on ApiClient {
   }
 
   /// Persists one task argument through the generic value endpoint.
+  ///
+  /// 多选（`multi_enum`）的 `value` 是列表：dio 会把 List 编成重复的
+  /// `value=a&value=b`，后端只取到一个，等于丢掉其余勾选。这里显式编成 JSON 文本，
+  /// 后端 `normalize_multi_select` 认得以 `[` 开头的字符串。
   Future<bool> putScriptArg(
     String scriptName,
     String taskName,
@@ -33,7 +37,10 @@ extension ApiClientScriptX on ApiClient {
     final res = await request(
       () => put(
         '/$scriptName/$taskName/$groupName/$argumentName/value',
-        queryParameters: {'types': type, 'value': value},
+        queryParameters: {
+          'types': type,
+          'value': value is List ? jsonEncode(value) : value,
+        },
       ),
     );
     return res.isSuccess && res.data == true;

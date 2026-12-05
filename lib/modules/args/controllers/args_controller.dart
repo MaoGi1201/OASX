@@ -294,6 +294,7 @@ class ArgsController extends GetxController {
           ? null
           : I18n.argsInvalidTimeDelta.tr,
       'enum' => _validateEnum(model, current),
+      'multi_enum' => _validateMultiEnum(model, value),
       _ => null,
     };
   }
@@ -375,6 +376,22 @@ class ArgsController extends GetxController {
       return null;
     }
     return I18n.argsInvalidEnum.tr;
+  }
+
+  /// 多选：值必须是 `enumEnum` 的子集。
+  ///
+  /// 空列表是合法的（后端允许「一个都不勾」），所以只在出现未知选项时报错。
+  String? _validateMultiEnum(ArgumentModel model, dynamic value) {
+    final options = model.enumEnum ?? const <String>[];
+    if (options.isEmpty) {
+      return null;
+    }
+    for (final item in parseMultiSelectValue(value)) {
+      if (!options.contains(item)) {
+        return I18n.argsInvalidMultiEnum.tr;
+      }
+    }
+    return null;
   }
 
   String? _validateInteger(ArgumentModel model, String value) {
@@ -464,6 +481,12 @@ class ArgumentModel {
   }
 
   set setValue(dynamic newValue) => value = newValue;
+
+  /// 多选字段的当前值（`type == 'multi_enum'`），其它类型返回空列表。
+  /// 回包可能是 List，也可能被手改成 JSON 文本或逗号分隔文本，统一走解析。
+  List<String> get multiValue => type == 'multi_enum'
+      ? parseMultiSelectValue(value)
+      : const <String>[];
 }
 
 class _FieldDescriptor {
